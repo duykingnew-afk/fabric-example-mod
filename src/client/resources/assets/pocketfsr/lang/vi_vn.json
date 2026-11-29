@@ -15,6 +15,9 @@
 	"pocketfsr.mode.bilinear": "Bilinear (nhanh nhất)",
 	"pocketfsr.option.sharpness": "Độ sắc nét: %s%%",
 	"pocketfsr.option.sharpness.off": "Độ sắc nét: Tắt",
+	"pocketfsr.option.texture": "Độ nét texture: %s%%",
+	"pocketfsr.option.texture.off": "Độ nét texture: Tắt",
+	"pocketfsr.option.texture.tooltip": "Khi thế giới được vẽ nhỏ hơn màn hình, khối được lấy từ mức texture chi tiết hơn nên sau khi nâng vẫn nét hơn. Cao quá có thể bị nhấp nháy. Không có tác dụng ở tỉ lệ 100%%.",
 	"pocketfsr.option.iris": "Chạy cùng shader (Iris): %s",
 	"pocketfsr.option.resolution": "Thế giới 3D %sx%s, hiển thị %sx%s",
 

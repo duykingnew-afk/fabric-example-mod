@@ -40,6 +40,10 @@ public final class PocketFsrConfig {
 
     public static final float MIN_SCALE = 0.25f;
     public static final float MAX_SCALE = 1.0f;
+    /** The lowest scale the automatic mode goes to: below about 50% FSR 1.0 turns soft, and it rarely buys much more speed. */
+    public static final float AUTO_MIN_SCALE = 0.35f;
+    /** The frame rates the settings screen offers for the automatic mode. */
+    public static final int[] TARGET_FPS_CHOICES = {30, 45, 60, 90, 120};
 
     private static final Logger LOGGER = LoggerFactory.getLogger("PocketFSR");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -55,6 +59,18 @@ public final class PocketFsrConfig {
     public float sharpness = 0.8f;
     /** Keep upscaling when the Iris shader mod is installed. Set to false if a shader pack looks wrong. */
     public boolean allowWithIris = true;
+    /**
+     * Sharper block textures while the world is drawn below full resolution: how much of the mip bias that AMD
+     * advises for the render scale (minus log2 of the upscale ratio) is used. 0 = none, 1 = all of it.
+     */
+    public float textureDetail = 0.5f;
+    /**
+     * Choose the render scale by itself so that the game holds {@link #targetFps}; {@link #scale} is then the highest
+     * scale it may use. Not used while a shader pack is on (every size change makes the pack start over).
+     */
+    public boolean autoScale = false;
+    /** The frame rate the automatic mode aims for. */
+    public int targetFps = 60;
 
     public static PocketFsrConfig get() {
         return instance;
@@ -101,6 +117,11 @@ public final class PocketFsrConfig {
             sharpness = 0.8f;
         }
         sharpness = Math.max(0.0f, Math.min(1.0f, sharpness));
+        if (Float.isNaN(textureDetail)) {
+            textureDetail = 0.5f;
+        }
+        textureDetail = Math.max(0.0f, Math.min(1.0f, textureDetail));
+        targetFps = Math.max(20, Math.min(240, targetFps));
         if (mode == null) {
             mode = Mode.FSR1;
         }

@@ -55,13 +55,14 @@ public final class SmokeTest {
     private static final Logger LOGGER = LoggerFactory.getLogger("PocketFSR-SMOKE");
 
     /**
-     * One screenshot. The last four values only matter for the diagnostic shots: {@code freshState} sets
-     * {@link UpscaleManager#debugFreshState}, {@code lowFilter} {@link UpscaleManager#debugLowFilter}, and
-     * {@code dump} also saves the low resolution picture (and the EASU result) of the frame and logs the GL state,
-     * to see where a difference between two modes comes from.
+     * One screenshot. {@code freshState}, {@code lowFilter} and {@code dump} only matter for the diagnostic shots:
+     * {@code freshState} sets {@link UpscaleManager#debugFreshState}, {@code lowFilter}
+     * {@link UpscaleManager#debugLowFilter}, and {@code dump} also saves the low resolution picture (and the EASU
+     * result) of the frame and logs the GL state, to see where a difference between two modes comes from.
+     * {@code textureDetail} is the option of the same name (0 = none, 1 = the full mip bias AMD advises).
      */
     private record Shot(String name, boolean enabled, float scale, PocketFsrConfig.Mode mode, float pitch,
-                        float sharpness, boolean freshState, boolean dump, int lowFilter, float lodBias) {
+                        float sharpness, boolean freshState, boolean dump, int lowFilter, float textureDetail) {
         Shot(String name, boolean enabled, float scale, PocketFsrConfig.Mode mode, float pitch) {
             this(name, enabled, scale, mode, pitch, 0.8F, false, false, -1, 0.0F);
         }
@@ -104,9 +105,9 @@ public final class SmokeTest {
         return new Shot(name, true, scale, mode, AHEAD, sharpness, false, false, -1, 0.0F);
     }
 
-    /** The same with the block atlas sampled {@code lodBias} levels finer (AMD advises -log2 of the upscale ratio). */
-    private static Shot compareLod(String name, float scale, float lodBias) {
-        return new Shot(name, true, scale, PocketFsrConfig.Mode.FSR1, AHEAD, 0.8F, false, false, -1, lodBias);
+    /** The same with the texture detail option set: the block atlas is sampled finer (AMD advises -log2 of the upscale ratio). */
+    private static Shot compareDetail(String name, float scale, float textureDetail) {
+        return new Shot(name, true, scale, PocketFsrConfig.Mode.FSR1, AHEAD, 0.8F, false, false, -1, textureDetail);
     }
 
     private static final Shot[] COMPARE_SHOTS = {
@@ -115,8 +116,9 @@ public final class SmokeTest {
             compare("c-fsr50", 0.50F, PocketFsrConfig.Mode.FSR1, 0.8F),
             compare("c-fsr25", 0.25F, PocketFsrConfig.Mode.FSR1, 0.8F),
             compare("c-fsr25-sharp", 0.25F, PocketFsrConfig.Mode.FSR1, 1.0F),
-            compareLod("c-fsr25-lod", 0.25F, -2.0F),
-            compareLod("c-fsr50-lod", 0.50F, -1.0F),
+            compareDetail("c-fsr25-lod", 0.25F, 1.0F),
+            compareDetail("c-fsr25-half", 0.25F, 0.5F),
+            compareDetail("c-fsr50-lod", 0.50F, 1.0F),
             compare("c-bilinear25", 0.25F, PocketFsrConfig.Mode.BILINEAR, 0.8F),
             compare("c-bilinear70", 0.70F, PocketFsrConfig.Mode.BILINEAR, 0.8F),
             new Shot("c-native-2", false, 1.0F, PocketFsrConfig.Mode.FSR1, AHEAD),
@@ -135,6 +137,9 @@ public final class SmokeTest {
             new Shot("native-last", false, 1.0F, PocketFsrConfig.Mode.FSR1, AHEAD),
             new Shot("fsr50-last", true, 0.5F, PocketFsrConfig.Mode.FSR1, AHEAD),
             new Shot("fsr67-last", true, 0.67F, PocketFsrConfig.Mode.FSR1, AHEAD),
+            // the texture detail option on, then off again: the atlas must follow (checked in saveShot)
+            compareDetail("fsr50-detail", 0.50F, 1.0F),
+            new Shot("native-detail-off", false, 1.0F, PocketFsrConfig.Mode.FSR1, AHEAD),
     };
 
     private static final Shot[] SHOTS = switch (SET) {
@@ -169,6 +174,8 @@ public final class SmokeTest {
     private static int diagFrames;
     private static long lastCurveFrame = -1;
     private static long shotStartNanos;
+    /** Shots whose block atlas did not have the mip bias the option asks for. */
+    private static int biasFailures;
     private static final long START_NANOS = System.nanoTime();
     /** Lets a second run (for example with Iris) keep its screenshots apart: {@code POCKETFSR_SMOKETEST_PREFIX=iris-}. */
     private static final String PREFIX = System.getenv().getOrDefault("POCKETFSR_SMOKETEST_PREFIX", "");
@@ -234,6 +241,10 @@ public final class SmokeTest {
                         startShot(mc);
                     } else {
                         next(Stage.DONE);
+                        if (biasFailures > 0) {
+                            LOGGER.error("SMOKETEST FAILED: the texture bias of the block atlas was wrong in {} shots", biasFailures);
+                            System.exit(5);
+                        }
                         LOGGER.info("SMOKETEST DONE");
                         mc.stop();
                     }
@@ -255,9 +266,9 @@ public final class SmokeTest {
         cfg.scale = shot.scale();
         cfg.mode = shot.mode();
         cfg.sharpness = shot.sharpness();
+        cfg.textureDetail = shot.textureDetail();
         UpscaleManager.debugFreshState = shot.freshState();
         UpscaleManager.debugLowFilter = shot.lowFilter();
-        setAtlasLodBias(mc, shot.lodBias());
         diagFrames = 0;
         if (shot.dump()) {
             UpscaleManager.debugCapture(
@@ -280,13 +291,28 @@ public final class SmokeTest {
         shotStartNanos = System.nanoTime();
     }
 
-    /** Texture LOD bias of the block atlas (test only): a negative value keeps block textures sharper at a low render scale. */
-    private static void setAtlasLodBias(Minecraft mc, float bias) {
+    /** The mip bias the block atlas really has, read back from the GL texture (not from what the mod believes it wrote). */
+    private static float readAtlasBias(Minecraft mc) {
         int id = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getId();
         int previous = GL11.glGetInteger(0x8069);
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
-        GL11.glTexParameterf(GL11.GL_TEXTURE_2D, 0x8501, bias);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
+        try {
+            return GL11.glGetTexParameterf(GL11.GL_TEXTURE_2D, 0x8501);
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, previous);
+        }
+    }
+
+    /**
+     * What the mip bias of the block atlas must be for a shot: minus log2 of the scale times the detail option, in
+     * quarter levels (written out here again on purpose, so that a mistake in the mod's own formula shows up).
+     */
+    private static float expectedBias(Shot shot) {
+        if (!shot.enabled() || shot.scale() >= 0.999F || shot.textureDetail() <= 0.0F) {
+            return 0.0F;
+        }
+        double bias = Math.max(-2.0, Math.log(shot.scale()) / Math.log(2.0) * shot.textureDetail());
+        return (float) (Math.round(bias * 4.0) / 4.0);
     }
 
     /** One log line per world frame: the brightness of the whole picture (HUD included) and the time since the shot began. */
@@ -406,6 +432,15 @@ public final class SmokeTest {
         LOGGER.info("{}{}: frames={}, GL error=0x{}, blocked={}, active={}, shader pack in use: {}", PREFIX, shot.name(),
                 UpscaleManager.worldFrames(), Integer.toHexString(glError), UpscaleManager.blockedKey(),
                 shot.enabled(), shaderPackState());
+        float expected = expectedBias(shot);
+        float actual = readAtlasBias(mc);
+        boolean biasOk = !UpscaleManager.textureBiasSupported() || Math.abs(expected - actual) < 0.001F;
+        LOGGER.info("{}{}: texture bias of the block atlas {} (expected {}, mod wrote {}, supported {}){}", PREFIX, shot.name(),
+                actual, expected, UpscaleManager.textureBiasApplied(), UpscaleManager.textureBiasSupported(),
+                biasOk ? "" : " TEXTURE BIAS WRONG");
+        if (!biasOk) {
+            biasFailures++;
+        }
         Path dir = mc.gameDirectory.toPath().resolve("smoketest");
         Files.createDirectories(dir);
         try (NativeImage image = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {

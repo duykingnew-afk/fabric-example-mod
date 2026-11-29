@@ -15,6 +15,9 @@
 	"pocketfsr.mode.bilinear": "Bilinear (fastest)",
 	"pocketfsr.option.sharpness": "Sharpening: %s%%",
 	"pocketfsr.option.sharpness.off": "Sharpening: Off",
+	"pocketfsr.option.texture": "Texture detail: %s%%",
+	"pocketfsr.option.texture.off": "Texture detail: Off",
+	"pocketfsr.option.texture.tooltip": "While the world is drawn below full size, block textures are read from a sharper mip level, so they stay crisper after upscaling. Too much can shimmer. No effect at 100%% scale.",
 	"pocketfsr.option.iris": "Work with Iris shaders: %s",
 	"pocketfsr.option.resolution": "3D world %sx%s, shown at %sx%s",
 

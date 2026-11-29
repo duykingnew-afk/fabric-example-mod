@@ -23,6 +23,8 @@ CHECKS = [
     ("fsr67", "native", 4.0, "upscaled 67% vs native"),
     ("fsr50", "native", 4.0, "upscaled 50% vs native"),
     ("fsr67-sky", "native-sky", 4.0, "upscaled 67% vs native, looking up"),
+    ("fsr50-detail", "native", 5.0, "upscaled 50% with texture detail vs native"),
+    ("native-detail-off", "native", 1.5, "native again after the texture detail option (bias back to 0)"),
 ]
 
 
